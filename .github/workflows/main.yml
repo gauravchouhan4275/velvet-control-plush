@@ -24,7 +24,7 @@ jobs:
           printf '{\n  "appId": "com.gauravapps.velvetcontrol",\n  "appName": "Velvet Control & Plush Icons",\n  "webDir": "dist"\n}\n' > capacitor.config.json
           npx cap add android
 
-      - name: Configure SDK 24, Portrait & All 3 AdMob Ads
+      - name: Add Real Android Native Overlay, Shortcuts, Custom Icon & AdMob
         run: |
           cat << 'EOF' > android/variables.gradle
           ext {
@@ -45,69 +45,147 @@ jobs:
           }
           EOF
 
+          ICON_FILE=$(ls -t *.png *.jpg *.jpeg *.webp 2>/dev/null | head -n 1)
+          if [ -n "$ICON_FILE" ]; then
+            rm -rf android/app/src/main/res/mipmap-anydpi-v26
+            for dir in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+              mkdir -p android/app/src/main/res/mipmap-$dir
+              rm -f android/app/src/main/res/mipmap-$dir/ic_launcher*
+              cp "$ICON_FILE" android/app/src/main/res/mipmap-$dir/ic_launcher.png
+              cp "$ICON_FILE" android/app/src/main/res/mipmap-$dir/ic_launcher_round.png
+            done
+          fi
+
+          sed -i 's/<uses-permission android:name="android.permission.INTERNET" \/>/<uses-permission android:name="android.permission.INTERNET" \/><uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" \/><uses-permission android:name="com.android.launcher.permission.INSTALL_SHORTCUT" \/>/g' android/app/src/main/AndroidManifest.xml
           sed -i 's/android:name=".MainActivity"/android:name=".MainActivity" android:screenOrientation="portrait"/g' android/app/src/main/AndroidManifest.xml
-          sed -i 's/<\/application>/<meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-9097815051260752~2107791458"\/><\/application>/g' android/app/src/main/AndroidManifest.xml
+          sed -i 's/<\/application>/<service android:name=".VelvetOverlayService" android:exported="false" \/><meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-9097815051260752~2107791458"\/><\/application>/g' android/app/src/main/AndroidManifest.xml
 
-          cat << 'EOF' >> dist/index.html
-          <script type="module">
-            import { AdMob, BannerAdSize, BannerAdPosition } from '@capacitor-community/admob';
-            window.addEventListener('load', async () => {
-              try {
-                await AdMob.initialize({ initializeForTesting: false });
-                await AdMob.showBanner({
-                  adId: 'ca-app-pub-9097815051260752/3013358218',
-                  adSize: BannerAdSize.ADAPTIVE_BANNER,
-                  position: BannerAdPosition.BOTTOM_CENTER,
-                  margin: 0
-                });
-                await AdMob.prepareInterstitial({ adId: 'ca-app-pub-9097815051260752/7303957011' });
-              } catch (e) {}
-            });
+          mkdir -p android/app/src/main/java/com/gauravapps/velvetcontrol
+          cat << 'EOF' > android/app/src/main/java/com/gauravapps/velvetcontrol/VelvetOverlayService.java
+          package com.gauravapps.velvetcontrol;
+          import android.app.Service;
+          import android.content.Intent;
+          import android.graphics.Color;
+          import android.graphics.PixelFormat;
+          import android.graphics.drawable.GradientDrawable;
+          import android.os.Build;
+          import android.os.IBinder;
+          import android.view.Gravity;
+          import android.view.MotionEvent;
+          import android.view.View;
+          import android.view.WindowManager;
 
-            window.showInterstitialAd = async () => {
-              try {
-                await AdMob.showInterstitial();
-                await AdMob.prepareInterstitial({ adId: 'ca-app-pub-9097815051260752/7303957011' });
-              } catch (e) {}
-            };
+          public class VelvetOverlayService extends Service {
+              private WindowManager windowManager;
+              private View edgeHandle;
 
-            window.showRewardedAd = async () => {
-              try {
-                await AdMob.prepareRewardVideoAd({ adId: 'ca-app-pub-9097815051260752/7882541513' });
-                await AdMob.showRewardVideoAd();
-              } catch (e) {}
-            };
+              @Override
+              public void onCreate() {
+                  super.onCreate();
+                  windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
+                  edgeHandle = new View(this);
+                  GradientDrawable bg = new GradientDrawable();
+                  bg.setColor(Color.parseColor("#CCEC4899"));
+                  bg.setCornerRadius(30f);
+                  bg.setStroke(3, Color.parseColor("#FFFCE7F3"));
+                  edgeHandle.setBackground(bg);
 
-            document.addEventListener('click', (e) => {
-              const btn = e.target.closest('button');
-              if (!btn) return;
-              const txt = (btn.innerText || '').toLowerCase();
-              if (txt.includes('apply') || txt.includes('add to home') || txt.includes('activate')) {
-                window.showInterstitialAd && window.showInterstitialAd();
+                  int layoutFlag = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                          ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                          : WindowManager.LayoutParams.TYPE_PHONE;
+
+                  WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                          24, 240, layoutFlag,
+                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                          PixelFormat.TRANSLUCENT);
+                  params.gravity = Gravity.CENTER_VERTICAL | Gravity.END;
+
+                  edgeHandle.setOnTouchListener((v, event) -> {
+                      if (event.getAction() == MotionEvent.ACTION_DOWN || event.getAction() == MotionEvent.ACTION_MOVE) {
+                          Intent i = new Intent(this, MainActivity.class);
+                          i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                          startActivity(i);
+                          return true;
+                      }
+                      return false;
+                  });
+                  try { windowManager.addView(edgeHandle, params); } catch (Exception ignored) {}
               }
-            }, true);
-          </script>
+
+              @Override
+              public void onDestroy() {
+                  super.onDestroy();
+                  if (edgeHandle != null) try { windowManager.removeView(edgeHandle); } catch (Exception ignored) {}
+              }
+
+              @Override
+              public IBinder onBind(Intent intent) { return null; }
+          }
           EOF
-          npx cap copy android
 
-      - name: Generate Keystore & Build Signed AAB + APK + PEM
-        run: |
-          cd android
-          keytool -genkey -v -keystore release.keystore -alias velvetkey -keyalg RSA -keysize 2048 -validity 10000 -storepass gaurav123 -keypass gaurav123 -dname "CN=Gaurav Chauhan, OU=Apps, O=GauravApps, L=Jodhpur, ST=Rajasthan, C=IN"
-          keytool -export -rfc -keystore release.keystore -alias velvetkey -storepass gaurav123 -file upload_certificate.pem
-          ./gradlew bundleRelease assembleRelease \
-            -Pandroid.injected.signing.store.file=$PWD/release.keystore \
-            -Pandroid.injected.signing.store.password=gaurav123 \
-            -Pandroid.injected.signing.key.alias=velvetkey \
-            -Pandroid.injected.signing.key.password=gaurav123
-          cp app/build/outputs/bundle/release/app-release.aab app/build/outputs/bundle/release/Velvet-Control-SDK24.aab
-          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/Velvet-Control-Test.apk
+          cat << 'EOF' > android/app/src/main/java/com/gauravapps/velvetcontrol/MainActivity.java
+          package com.gauravapps.velvetcontrol;
+          import android.app.PendingIntent;
+          import android.content.Intent;
+          import android.content.pm.ShortcutInfo;
+          import android.content.pm.ShortcutManager;
+          import android.graphics.Bitmap;
+          import android.graphics.BitmapFactory;
+          import android.graphics.drawable.Icon;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.provider.MediaStore;
+          import android.provider.Settings;
+          import android.util.Base64;
+          import android.webkit.JavascriptInterface;
+          import android.widget.Toast;
+          import com.getcapacitor.BridgeActivity;
 
-      - name: Upload Play Store Package
-        uses: actions/upload-artifact@v4
-        with:
-          name: Velvet-Control-PlayStore-Pack
-          path: |
-            android/app/build/outputs/bundle/release/Velvet-Control-SDK24.aab
-            android/app/build/outputs/apk/release/Velvet-Control-Test.apk
-            android/upload_certificate.pem
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  if (this.bridge != null && this.bridge.getWebView() != null) {
+                      this.bridge.getWebView().addJavascriptInterface(new NativeBridge(), "AndroidNative");
+                  }
+              }
+
+              public class NativeBridge {
+                  @JavascriptInterface
+                  public void activateOverlay(String themeJson) {
+                      runOnUiThread(() -> {
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(MainActivity.this)) {
+                              Toast.makeText(MainActivity.this, "Please allow Display over other apps to activate Velvet Control Center!", Toast.LENGTH_LONG).show();
+                              Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()));
+                              startActivity(intent);
+                          } else {
+                              startService(new Intent(MainActivity.this, VelvetOverlayService.class));
+                              Toast.makeText(MainActivity.this, "Velvet Control Center Activated on Right Edge!", Toast.LENGTH_SHORT).show();
+                          }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void pinShortcut(String appName, String packageName, String base64Icon) {
+                      runOnUiThread(() -> {
+                          try {
+                              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                  ShortcutManager sm = getSystemService(ShortcutManager.class);
+                                  if (sm != null && sm.isRequestPinShortcutSupported()) {
+                                      String cleanBase64 = base64Icon.contains(",") ? base64Icon.split(",")[1] : base64Icon;
+                                      byte[] decoded = Base64.decode(cleanBase64, Base64.DEFAULT);
+                                      Bitmap bmp = BitmapFactory.decodeByteArray(decoded, 0, decoded.length);
+
+                                      Intent launchIntent = getPackageManager().getLaunchIntentForPackage(packageName);
+                                      if (launchIntent == null) {
+                                          launchIntent = new Intent(MainActivity.this, MainActivity.class);
+                                      }
+                                      launchIntent.setAction(Intent.ACTION_VIEW);
+
+                                      ShortcutInfo shortcut = new ShortcutInfo.Builder(MainActivity.this, "velvet_" + appName + "_" + System.currentTimeMillis())
+                                              .setShortLabel(appName)
+                                              .setIcon(Icon.createWithBitmap(bmp))
+                                              .setIntent(launchIntent)
+                                              .build();
+
