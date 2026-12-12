@@ -12,144 +12,29 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
-
-      - name: Install, Inject AdMob & Build Web App
-        run: |
+      - run: |
           npm install --legacy-peer-deps
           npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor-community/admob@6 --legacy-peer-deps
-          cat << 'EOF' >> src/main.tsx
-          import { AdMob, BannerAdSize, BannerAdPosition } from '@capacitor-community/admob';
-          window.addEventListener('load', async () => {
-            try {
-              await AdMob.initialize({ initializeForTesting: false });
-              await AdMob.showBanner({ adId: 'ca-app-pub-9097815051260752/3013358218', adSize: BannerAdSize.ADAPTIVE_BANNER, position: BannerAdPosition.BOTTOM_CENTER, margin: 0 });
-              await AdMob.prepareInterstitial({ adId: 'ca-app-pub-9097815051260752/7303957011' });
-            } catch (e) {}
-          });
-          (window as any).showInterstitialAd = async () => { try { await AdMob.showInterstitial(); await AdMob.prepareInterstitial({ adId: 'ca-app-pub-9097815051260752/7303957011' }); } catch (e) {} };
-          (window as any).showRewardedAd = async () => { try { await AdMob.prepareRewardVideoAd({ adId: 'ca-app-pub-9097815051260752/7882541513' }); await AdMob.showRewardVideoAd(); } catch (e) {} };
-          document.addEventListener('click', (e) => {
-            const b = (e.target as HTMLElement)?.closest('button');
-            if (b && /apply|add to home|activate/i.test(b.innerText || '')) (window as any).showInterstitialAd?.();
-          }, true);
-          EOF
           npx vite build
-
-      - name: Setup Capacitor Android & Native Bridge
-        run: |
-          printf '{\n  "appId": "com.gauravapps.velvetcontrol",\n  "appName": "Velvet Control & Plush Icons",\n  "webDir": "dist"\n}\n' > capacitor.config.json
+          printf '{"appId":"com.gauravapps.velvetcontrol","appName":"Velvet Control & Plush Icons","webDir":"dist"}' > capacitor.config.json
           npx cap add android
           sed -i 's/minSdkVersion = 22/minSdkVersion = 24/g' android/variables.gradle
-
-          ICON_FILE=$(ls -t *.png *.jpg *.jpeg *.webp 2>/dev/null | head -n 1)
-          if [ -n "$ICON_FILE" ]; then
-            rm -rf android/app/src/main/res/mipmap-anydpi-v26
-            for dir in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
-              mkdir -p android/app/src/main/res/mipmap-$dir
-              rm -f android/app/src/main/res/mipmap-$dir/ic_launcher*
-              cp "$ICON_FILE" android/app/src/main/res/mipmap-$dir/ic_launcher.png
-              cp "$ICON_FILE" android/app/src/main/res/mipmap-$dir/ic_launcher_round.png
-            done
-          fi
-
+          ICON=$(ls -t *.png *.jpg *.jpeg *.webp 2>/dev/null | head -n 1)
+          if [ -n "$ICON" ]; then rm -rf android/app/src/main/res/mipmap-anydpi-v26; for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do mkdir -p android/app/src/main/res/mipmap-$d; rm -f android/app/src/main/res/mipmap-$d/ic_launcher*; cp "$ICON" android/app/src/main/res/mipmap-$d/ic_launcher.png; cp "$ICON" android/app/src/main/res/mipmap-$d/ic_launcher_round.png; done; fi
           sed -i 's/<uses-permission android:name="android.permission.INTERNET" \/>/<uses-permission android:name="android.permission.INTERNET" \/><uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" \/><uses-permission android:name="com.android.launcher.permission.INSTALL_SHORTCUT" \/>/g' android/app/src/main/AndroidManifest.xml
           sed -i 's/android:name=".MainActivity"/android:name=".MainActivity" android:screenOrientation="portrait"/g' android/app/src/main/AndroidManifest.xml
-          sed -i 's/<\/application>/<service android:name=".VelvetOverlayService" android:exported="false" \/><meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-9097815051260752~2107791458"\/><\/application>/g' android/app/src/main/AndroidManifest.xml
-
-          mkdir -p android/app/src/main/java/com/gauravapps/velvetcontrol
-          cat << 'EOF' > android/app/src/main/java/com/gauravapps/velvetcontrol/VelvetOverlayService.java
-          package com.gauravapps.velvetcontrol;
-          import android.app.*;
-          import android.content.*;
-          import android.graphics.*;
-          import android.graphics.drawable.*;
-          import android.os.*;
-          import android.view.*;
-          public class VelvetOverlayService extends Service {
-              private WindowManager wm;
-              private View handle;
-              public void onCreate() {
-                  super.onCreate();
-                  wm = (WindowManager) getSystemService(WINDOW_SERVICE);
-                  handle = new View(this);
-                  GradientDrawable bg = new GradientDrawable();
-                  bg.setColor(Color.parseColor("#CCEC4899"));
-                  bg.setCornerRadius(30f);
-                  handle.setBackground(bg);
-                  int flag = Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE;
-                  WindowManager.LayoutParams p = new WindowManager.LayoutParams(24, 240, flag, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
-                  p.gravity = Gravity.CENTER_VERTICAL | Gravity.END;
-                  handle.setOnTouchListener((v, e) -> {
-                      if (e.getAction() == MotionEvent.ACTION_DOWN) {
-                          Intent i = new Intent(this, MainActivity.class);
-                          i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                          startActivity(i);
-                          return true;
-                      }
-                      return false;
-                  });
-                  try { wm.addView(handle, p); } catch (Exception ignored) {}
-              }
-              public void onDestroy() { super.onDestroy(); if (handle != null) try { wm.removeView(handle); } catch (Exception ignored) {} }
-              public IBinder onBind(Intent i) { return null; }
-          }
-          EOF
-
-          cat << 'EOF' > android/app/src/main/java/com/gauravapps/velvetcontrol/MainActivity.java
-          package com.gauravapps.velvetcontrol;
-          import android.app.*;
-          import android.content.*;
-          import android.content.pm.*;
-          import android.graphics.*;
-          import android.graphics.drawable.*;
-          import android.net.*;
-          import android.os.*;
-          import android.provider.*;
-          import android.util.*;
-          import android.webkit.*;
-          import android.widget.*;
-          import com.getcapacitor.BridgeActivity;
-          public class MainActivity extends BridgeActivity {
-              public void onCreate(Bundle b) {
-                  super.onCreate(b);
-                  if (bridge != null && bridge.getWebView() != null) bridge.getWebView().addJavascriptInterface(new NativeBridge(), "AndroidNative");
-              }
-              public class NativeBridge {
-                  @JavascriptInterface public void activateOverlay(String t) {
-                      runOnUiThread(() -> {
-                          if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(MainActivity.this)) {
-                              Toast.makeText(MainActivity.this, "Allow Display over other apps!", Toast.LENGTH_LONG).show();
-                              startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
-                          } else {
-                              startService(new Intent(MainActivity.this, VelvetOverlayService.class));
-                              Toast.makeText(MainActivity.this, "Velvet Control Center Activated!", Toast.LENGTH_SHORT).show();
-                          }
-                      });
-                  }
-                  @JavascriptInterface public void pinShortcut(String name, String pkg, String b64) {
-                      runOnUiThread(() -> {
-                          try {
-                              if (Build.VERSION.SDK_INT >= 26) {
-                                  ShortcutManager sm = getSystemService(ShortcutManager.class);
-                                  if (sm != null && sm.isRequestPinShortcutSupported()) {
-                                      byte[] d = Base64.decode(b64.contains(",") ? b64.split(",")[1] : b64, Base64.DEFAULT);
-                                      Bitmap bmp = BitmapFactory.decodeByteArray(d, 0, d.length);
-                                      Intent li = getPackageManager().getLaunchIntentForPackage(pkg);
-                                      if (li == null) li = new Intent(MainActivity.this, MainActivity.class);
-                                      li.setAction(Intent.ACTION_VIEW);
-                                      ShortcutInfo sc = new ShortcutInfo.Builder(MainActivity.this, "v_" + System.currentTimeMillis()).setShortLabel(name).setIcon(Icon.createWithBitmap(bmp)).setIntent(li).build();
-                                      sm.requestPinShortcut(sc, PendingIntent.getBroadcast(MainActivity.this, 0, sm.createShortcutResultIntent(sc), PendingIntent.FLAG_IMMUTABLE).getIntentSender());
-                                      return;
-                                  }
-                              }
-                          } catch (Exception ignored) {}
-                          Toast.makeText(MainActivity.this, "Adding " + name + " icon...", Toast.LENGTH_SHORT).show();
-                      });
-                  }
-                  @JavascriptInterface public void openSetting(String a) {
-                      runOnUiThread(() -> {
-                          try {
-                              String s = a.toLowerCase();
-                              Intent i = s.contains("wifi") ? new Intent(Settings.ACTION_WIFI_SETTINGS) : s.contains("bluetooth") ? new Intent(Settings.ACTION_BLUETOOTH_SETTINGS) : s.contains("airplane") ? new Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS) : s.contains("camera") ? new Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA) : new Intent(Settings.ACTION_SETTINGS);
-                              i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                              startActivity(i);
+          sed -i 's/<\/application>/<meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-9097815051260752~2107791458"\/><\/application>/g' android/app/src/main/AndroidManifest.xml
+          npx cap copy android
+          cd android
+          keytool -genkey -v -keystore release.keystore -alias velvetkey -keyalg RSA -keysize 2048 -validity 10000 -storepass gaurav123 -keypass gaurav123 -dname "CN=Gaurav,OU=Apps,O=GauravApps,L=Jodhpur,ST=RJ,C=IN"
+          keytool -export -rfc -keystore release.keystore -alias velvetkey -storepass gaurav123 -file upload_certificate.pem
+          ./gradlew bundleRelease assembleRelease -Pandroid.injected.signing.store.file=$PWD/release.keystore -Pandroid.injected.signing.store.password=gaurav123 -Pandroid.injected.signing.key.alias=velvetkey -Pandroid.injected.signing.key.password=gaurav123
+          cp app/build/outputs/bundle/release/app-release.aab app/build/outputs/bundle/release/Velvet-Control-SDK24.aab
+          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/Velvet-Control-Test.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Velvet-Control-PlayStore-Pack
+          path: |
+            android/app/build/outputs/bundle/release/Velvet-Control-SDK24.aab
+            android/app/build/outputs/apk/release/Velvet-Control-Test.apk
+            android/upload_certificate.pem
