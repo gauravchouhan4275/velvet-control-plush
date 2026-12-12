@@ -148,15 +148,3 @@ jobs:
 
           node -e '
           const fs = require("fs");
-          const code = `<script type="module">
-            import { AdMob, BannerAdSize, BannerAdPosition } from "@capacitor-community/admob";
-            window.addEventListener("load", async () => {
-              try {
-                await AdMob.initialize({ initializeForTesting: false });
-                await AdMob.showBanner({ adId: "ca-app-pub-9097815051260752/3013358218", adSize: BannerAdSize.ADAPTIVE_BANNER, position: BannerAdPosition.BOTTOM_CENTER, margin: 0 });
-                await AdMob.prepareInterstitial({ adId: "ca-app-pub-9097815051260752/7303957011" });
-              } catch (e) {}
-            });
-            window.showInterstitialAd = async () => { try { await AdMob.showInterstitial(); await AdMob.prepareInterstitial({ adId: "ca-app-pub-9097815051260752/7303957011" }); } catch (e) {} };
-            window.showRewardedAd = async () => { try { await AdMob.prepareRewardVideoAd({ adId: "ca-app-pub-9097815051260752/7882541513" }); await AdMob.showRewardVideoAd(); } catch (e) {} };
-            document.addEventListener("click", (e) => {
