@@ -24,7 +24,7 @@ jobs:
           printf '{\n  "appId": "com.gauravapps.velvetcontrol",\n  "appName": "Velvet Control & Plush Icons",\n  "webDir": "dist"\n}\n' > capacitor.config.json
           npx cap add android
 
-      - name: Add Real Android Native Overlay, Shortcuts, Custom Icon & AdMob
+      - name: Configure SDK 24, Custom Icon, Native Bridge & AdMob
         run: |
           cat << 'EOF' > android/variables.gradle
           ext {
@@ -78,7 +78,6 @@ jobs:
           public class VelvetOverlayService extends Service {
               private WindowManager windowManager;
               private View edgeHandle;
-
               @Override
               public void onCreate() {
                   super.onCreate();
@@ -89,17 +88,9 @@ jobs:
                   bg.setCornerRadius(30f);
                   bg.setStroke(3, Color.parseColor("#FFFCE7F3"));
                   edgeHandle.setBackground(bg);
-
-                  int layoutFlag = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                          ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                          : WindowManager.LayoutParams.TYPE_PHONE;
-
-                  WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-                          24, 240, layoutFlag,
-                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-                          PixelFormat.TRANSLUCENT);
+                  int layoutFlag = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE;
+                  WindowManager.LayoutParams params = new WindowManager.LayoutParams(24, 240, layoutFlag, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
                   params.gravity = Gravity.CENTER_VERTICAL | Gravity.END;
-
                   edgeHandle.setOnTouchListener((v, event) -> {
                       if (event.getAction() == MotionEvent.ACTION_DOWN || event.getAction() == MotionEvent.ACTION_MOVE) {
                           Intent i = new Intent(this, MainActivity.class);
@@ -111,13 +102,11 @@ jobs:
                   });
                   try { windowManager.addView(edgeHandle, params); } catch (Exception ignored) {}
               }
-
               @Override
               public void onDestroy() {
                   super.onDestroy();
                   if (edgeHandle != null) try { windowManager.removeView(edgeHandle); } catch (Exception ignored) {}
               }
-
               @Override
               public IBinder onBind(Intent intent) { return null; }
           }
@@ -150,22 +139,19 @@ jobs:
                       this.bridge.getWebView().addJavascriptInterface(new NativeBridge(), "AndroidNative");
                   }
               }
-
               public class NativeBridge {
                   @JavascriptInterface
                   public void activateOverlay(String themeJson) {
                       runOnUiThread(() -> {
                           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(MainActivity.this)) {
-                              Toast.makeText(MainActivity.this, "Please allow Display over other apps to activate Velvet Control Center!", Toast.LENGTH_LONG).show();
-                              Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()));
-                              startActivity(intent);
+                              Toast.makeText(MainActivity.this, "Please allow Display over other apps!", Toast.LENGTH_LONG).show();
+                              startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
                           } else {
                               startService(new Intent(MainActivity.this, VelvetOverlayService.class));
                               Toast.makeText(MainActivity.this, "Velvet Control Center Activated on Right Edge!", Toast.LENGTH_SHORT).show();
                           }
                       });
                   }
-
                   @JavascriptInterface
                   public void pinShortcut(String appName, String packageName, String base64Icon) {
                       runOnUiThread(() -> {
@@ -173,19 +159,18 @@ jobs:
                               if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                                   ShortcutManager sm = getSystemService(ShortcutManager.class);
                                   if (sm != null && sm.isRequestPinShortcutSupported()) {
-                                      String cleanBase64 = base64Icon.contains(",") ? base64Icon.split(",")[1] : base64Icon;
-                                      byte[] decoded = Base64.decode(cleanBase64, Base64.DEFAULT);
+                                      String clean = base64Icon.contains(",") ? base64Icon.split(",")[1] : base64Icon;
+                                      byte[] decoded = Base64.decode(clean, Base64.DEFAULT);
                                       Bitmap bmp = BitmapFactory.decodeByteArray(decoded, 0, decoded.length);
-
                                       Intent launchIntent = getPackageManager().getLaunchIntentForPackage(packageName);
-                                      if (launchIntent == null) {
-                                          launchIntent = new Intent(MainActivity.this, MainActivity.class);
-                                      }
+                                      if (launchIntent == null) launchIntent = new Intent(MainActivity.this, MainActivity.class);
                                       launchIntent.setAction(Intent.ACTION_VIEW);
-
                                       ShortcutInfo shortcut = new ShortcutInfo.Builder(MainActivity.this, "velvet_" + appName + "_" + System.currentTimeMillis())
                                               .setShortLabel(appName)
                                               .setIcon(Icon.createWithBitmap(bmp))
                                               .setIntent(launchIntent)
                                               .build();
-
+                                      PendingIntent cb = PendingIntent.getBroadcast(MainActivity.this, 0, sm.createShortcutResultIntent(shortcut), PendingIntent.FLAG_IMMUTABLE);
+                                      sm.requestPinShortcut(shortcut, cb.getIntentSender());
+                                      return;
+                                  }
