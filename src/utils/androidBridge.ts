@@ -2,7 +2,8 @@ export type AndroidSystemAction =
   | 'wifi'
   | 'bluetooth'
   | 'airplane'
-  | 'mobile-data'
+  | 'mobile_data'
+  | 'flashlight'
   | 'settings'
   | 'camera'
   | 'calculator'
@@ -18,10 +19,25 @@ declare global {
       themeId?: string,
       onReward?: () => void
     ) => Promise<boolean | void> | boolean | void;
+    /** Primary Android WebView JavascriptInterface bridge */
+    AndroidNative?: {
+      activateOverlay?: (themeJson: string) => void;
+      pinShortcut?: (
+        appName: string,
+        packageName: string,
+        iconBase64: string
+      ) => boolean | void;
+      openSetting?: (actionName: string) => void;
+    };
+    /** Legacy/alternate Android bridge aliases */
     Android?: {
       openIntent?: (intentUri: string) => void;
       launchApp?: (packageName: string) => void;
-      pinShortcut?: (packageName: string, label: string, iconDataUrl: string) => boolean;
+      pinShortcut?: (
+        packageName: string,
+        label: string,
+        iconDataUrl: string
+      ) => boolean;
       setTorch?: (enabled: boolean) => boolean;
     };
     Capacitor?: {
@@ -48,7 +64,8 @@ export const ANDROID_SETTINGS_INTENTS: Record<AndroidSystemAction, string> = {
   wifi: 'intent:#Intent;action=android.settings.WIFI_SETTINGS;end',
   bluetooth: 'intent:#Intent;action=android.settings.BLUETOOTH_SETTINGS;end',
   airplane: 'intent:#Intent;action=android.settings.AIRPLANE_MODE_SETTINGS;end',
-  'mobile-data': 'intent:#Intent;action=android.settings.DATA_ROAMING_SETTINGS;end',
+  mobile_data: 'intent:#Intent;action=android.settings.DATA_ROAMING_SETTINGS;end',
+  flashlight: 'intent:#Intent;action=android.media.action.STILL_IMAGE_CAMERA;end',
   settings: 'intent:#Intent;action=android.settings.SETTINGS;end',
   camera: 'intent:#Intent;action=android.media.action.STILL_IMAGE_CAMERA;end',
   calculator:
@@ -65,9 +82,9 @@ export function isAndroidDevice(): boolean {
   return /android/i.test(navigator.userAgent);
 }
 
-export function isNativeAppWrapper(): boolean {
+export function hasAndroidNativeBridge(): boolean {
   if (typeof window === 'undefined') return false;
-  return Boolean(window.Android || window.Capacitor?.isNativePlatform?.());
+  return Boolean(window.AndroidNative);
 }
 
 /** Light Android haptic feedback on tactile plush press */
@@ -82,13 +99,70 @@ export function triggerHaptic(durationMs = 12): void {
 }
 
 /**
+ * 1. Activates the floating edge Velvet Control Center overlay across all apps
+ * via `window.AndroidNative.activateOverlay(JSON.stringify(activeTheme))`.
+ */
+export function activateAndroidOverlay(activeTheme: unknown): boolean {
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.AndroidNative?.activateOverlay === 'function'
+  ) {
+    try {
+      window.AndroidNative.activateOverlay(JSON.stringify(activeTheme));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+/**
+ * 2. Pins a custom 192x192 3D velvet/plush app icon shortcut directly onto the
+ * Android Home Screen via `window.AndroidNative.pinShortcut(appName, packageName, iconBase64)`.
+ */
+export function pinAndroidNativeShortcut(
+  appName: string,
+  packageName: string,
+  iconBase64: string
+): boolean {
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.AndroidNative?.pinShortcut === 'function'
+  ) {
+    try {
+      const res = window.AndroidNative.pinShortcut(
+        appName,
+        packageName,
+        iconBase64
+      );
+      return res !== false;
+    } catch {
+      return false;
+    }
+  }
+
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.Android?.pinShortcut === 'function'
+  ) {
+    try {
+      return Boolean(window.Android.pinShortcut(packageName, appName, iconBase64));
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
+}
+
+/**
  * Safely fires an Android `intent:` URI via an anchor click (avoids window.open
- * popups and prevents navigating non-Android desktop browsers to broken URIs).
+ * popups and prevents navigating desktop browsers to broken URIs).
  */
 export function dispatchAndroidIntent(intentUri: string): boolean {
   if (typeof window === 'undefined') return false;
 
-  // 1. Native Android WebView JS Interface
   if (typeof window.Android?.openIntent === 'function') {
     try {
       window.Android.openIntent(intentUri);
@@ -98,13 +172,11 @@ export function dispatchAndroidIntent(intentUri: string): boolean {
     }
   }
 
-  // 2. Capacitor AppLauncher Plugin
   if (typeof window.Capacitor?.Plugins?.AppLauncher?.openUrl === 'function') {
     window.Capacitor.Plugins.AppLauncher.openUrl({ url: intentUri }).catch(() => {});
     return true;
   }
 
-  // 3. Standard Android Chrome / WebView Intent URI
   if (isAndroidDevice()) {
     try {
       const anchor = document.createElement('a');
@@ -122,9 +194,26 @@ export function dispatchAndroidIntent(intentUri: string): boolean {
   return false;
 }
 
-/** Opens a real Android system panel or app; returns true if Android intent fired */
+/**
+ * 3. Opens a real Android system panel or app.
+ * First invokes `window.AndroidNative.openSetting(actionName)`, then falls back
+ * to Android intent URIs on mobile browsers.
+ */
 export function openAndroidSystemAction(action: AndroidSystemAction): boolean {
   triggerHaptic(14);
+
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.AndroidNative?.openSetting === 'function'
+  ) {
+    try {
+      window.AndroidNative.openSetting(action);
+      return true;
+    } catch {
+      // fall through to intent URI
+    }
+  }
+
   const intentUri = ANDROID_SETTINGS_INTENTS[action];
   return dispatchAndroidIntent(intentUri);
 }
@@ -147,7 +236,7 @@ export function launchAndroidPackage(
       window.Android.launchApp(packageName);
       return { launched: true, intentUri };
     } catch {
-      // fall through to URI dispatch
+      // fall through
     }
   }
 
@@ -156,18 +245,31 @@ export function launchAndroidPackage(
 }
 
 /* -------------------------------------------------------------------------- */
-/* Real Camera Torch Controller (Capacitor -> MediaDevices -> Screen Flash)   */
+/* Real Camera Torch Controller (AndroidNative -> Capacitor -> Media -> Flash)*/
 /* -------------------------------------------------------------------------- */
 let activeTorchStream: MediaStream | null = null;
 let activeTorchTrack: MediaStreamTrack | null = null;
 
 export interface TorchToggleResult {
   enabled: boolean;
-  mode: 'hardware-torch' | 'capacitor-torch' | 'screen-flash' | 'off';
+  mode: 'android-native' | 'hardware-torch' | 'capacitor-torch' | 'screen-flash' | 'off';
 }
 
 export async function setRealTorch(enable: boolean): Promise<TorchToggleResult> {
   triggerHaptic(18);
+
+  // 1. Primary AndroidNative.openSetting('flashlight') hook
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.AndroidNative?.openSetting === 'function'
+  ) {
+    try {
+      window.AndroidNative.openSetting('flashlight');
+      return { enabled: enable, mode: enable ? 'android-native' : 'off' };
+    } catch {
+      // fall through to WebRTC/Capacitor torch
+    }
+  }
 
   // Turning OFF
   if (!enable) {
@@ -182,7 +284,7 @@ export async function setRealTorch(enable: boolean): Promise<TorchToggleResult> 
         await window.Capacitor.Plugins.CapacitorFlash.switchOff();
       }
     } catch {
-      // ignore plugin cleanup errors
+      // ignore cleanup errors
     }
 
     if (activeTorchTrack) {
@@ -203,7 +305,7 @@ export async function setRealTorch(enable: boolean): Promise<TorchToggleResult> 
     return { enabled: false, mode: 'off' };
   }
 
-  // Turning ON — 1. Native Android WebView bridge
+  // Turning ON — legacy Android bridge
   if (typeof window.Android?.setTorch === 'function') {
     try {
       if (window.Android.setTorch(true)) {
@@ -214,7 +316,7 @@ export async function setRealTorch(enable: boolean): Promise<TorchToggleResult> 
     }
   }
 
-  // 2. Capacitor Torch / Flash plugin
+  // Capacitor Torch / Flash plugin
   if (window.Capacitor?.Plugins?.Torch?.enable) {
     try {
       await window.Capacitor.Plugins.Torch.enable();
@@ -232,7 +334,7 @@ export async function setRealTorch(enable: boolean): Promise<TorchToggleResult> 
     }
   }
 
-  // 3. Browser / Android WebView MediaDevices Hardware Torch
+  // MediaDevices Hardware Torch
   if (
     typeof navigator !== 'undefined' &&
     navigator.mediaDevices &&
@@ -240,9 +342,7 @@ export async function setRealTorch(enable: boolean): Promise<TorchToggleResult> 
   ) {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: 'environment' },
-        },
+        video: { facingMode: { ideal: 'environment' } },
         audio: false,
       });
       const [track] = stream.getVideoTracks();
@@ -261,14 +361,13 @@ export async function setRealTorch(enable: boolean): Promise<TorchToggleResult> 
           return { enabled: true, mode: 'hardware-torch' };
         }
       }
-      // Track exists but has no hardware torch — release camera cleanly
       stream.getTracks().forEach((t) => t.stop());
     } catch {
-      // Camera permission denied or unavailable — fall back to bright screen flash
+      // fall back to bright screen flash
     }
   }
 
-  // 4. Universal Bright Screen Flash fallback
+  // Bright Screen Flash fallback
   return { enabled: true, mode: 'screen-flash' };
 }
 
@@ -279,10 +378,6 @@ export function hasNativeRewardedAd(): boolean {
   return typeof window !== 'undefined' && typeof window.showRewardedAd === 'function';
 }
 
-/**
- * Invokes `window.showRewardedAd()` if exposed by the Android APK/AAB AdMob bridge.
- * Supports Promise-based, callback-based, or synchronous boolean return values.
- */
 export async function invokeNativeRewardedAd(themeId: string): Promise<boolean> {
   if (!hasNativeRewardedAd() || !window.showRewardedAd) {
     return false;
@@ -306,7 +401,6 @@ export async function invokeNativeRewardedAd(themeId: string): Promise<boolean> 
       } else if (typeof result === 'boolean') {
         finish(result);
       } else {
-        // Wait briefly for callback-style bridge, else grant after 2.5s safety timeout
         window.setTimeout(() => finish(true), 2500);
       }
     } catch {

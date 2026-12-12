@@ -183,7 +183,7 @@ export function ControlCenterView({
     }));
 
     const actionMap = {
-      cellular: 'mobile-data',
+      cellular: 'mobile_data',
       wifi: 'wifi',
       bluetooth: 'bluetooth',
     } as const;
@@ -217,8 +217,12 @@ export function ControlCenterView({
 
       if (!result.enabled) {
         onToast('Flashlight turned off');
-      } else if (result.mode === 'hardware-torch' || result.mode === 'capacitor-torch') {
-        onToast('Camera LED torch turned on');
+      } else if (
+        result.mode === 'android-native' ||
+        result.mode === 'hardware-torch' ||
+        result.mode === 'capacitor-torch'
+      ) {
+        onToast('Camera LED flashlight turned on');
       } else {
         onToast('Screen flash illumination active');
       }
@@ -493,7 +497,7 @@ export function ControlCenterView({
               <div className="flex min-w-0 items-center gap-2">
                 <Check className="h-3.5 w-3.5 shrink-0 text-emerald-300" strokeWidth={2.8} />
                 <span className="truncate text-[11px] font-semibold">
-                  Theme Active! Swipe Edge to Open Anytime
+                  Theme Applied! Swipe from Right Edge Anytime
                 </span>
               </div>
               <button

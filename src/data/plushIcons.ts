@@ -1,3 +1,5 @@
+import { TEXTURE_URLS, type ControlTheme } from './themes';
+
 export type PlushColorway = 'lavender' | 'baby-blue' | 'cream';
 
 export interface PlushAppIcon {
@@ -376,41 +378,304 @@ export const PLUSH_APP_ICONS: PlushAppIcon[] = [
   },
 ];
 
+const loadedTextureCache = new Map<string, HTMLImageElement>();
+
+function loadTextureImage(url: string): Promise<HTMLImageElement | null> {
+  const cached = loadedTextureCache.get(url);
+  if (cached && cached.complete && cached.naturalWidth > 0) {
+    return Promise.resolve(cached);
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      loadedTextureCache.set(url, img);
+      resolve(img);
+    };
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
+
+function drawRoundedSquircle(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function drawAppVectorGlyph(
+  ctx: CanvasRenderingContext2D,
+  iconKey: PlushAppIcon['iconKey'],
+  cx: number,
+  cy: number,
+  color: string
+) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  switch (iconKey) {
+    case 'whatsapp':
+    case 'messages': {
+      ctx.beginPath();
+      ctx.arc(cx, cy - 2, 22, 0.35 * Math.PI, 2.15 * Math.PI);
+      ctx.lineTo(cx - 21, cy + 21);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx - 8, cy - 2, 2.5, 0, Math.PI * 2);
+      ctx.arc(cx, cy - 2, 2.5, 0, Math.PI * 2);
+      ctx.arc(cx + 8, cy - 2, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'instagram': {
+      drawRoundedSquircle(ctx, cx - 20, cy - 20, 40, 40, 12);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 10, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx + 12, cy - 12, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'youtube': {
+      ctx.beginPath();
+      ctx.moveTo(cx - 12, cy - 16);
+      ctx.lineTo(cx + 18, cy);
+      ctx.lineTo(cx - 12, cy + 16);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+    case 'camera': {
+      drawRoundedSquircle(ctx, cx - 22, cy - 14, 44, 30, 8);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - 10, cy - 14);
+      ctx.lineTo(cx - 6, cy - 21);
+      ctx.lineTo(cx + 6, cy - 21);
+      ctx.lineTo(cx + 10, cy - 14);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy + 1, 9, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    }
+    case 'settings': {
+      ctx.beginPath();
+      ctx.arc(cx, cy, 11, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * 15, cy + Math.sin(a) * 15);
+        ctx.lineTo(cx + Math.cos(a) * 22, cy + Math.sin(a) * 22);
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'phone': {
+      ctx.beginPath();
+      ctx.moveTo(cx - 14, cy - 16);
+      ctx.quadraticCurveTo(cx - 20, cy, cx + 14, cy + 18);
+      ctx.lineTo(cx + 20, cy + 10);
+      ctx.lineTo(cx + 10, cy + 4);
+      ctx.lineTo(cx + 4, cy + 8);
+      ctx.quadraticCurveTo(cx - 6, cy + 2, cx - 8, cy - 6);
+      ctx.lineTo(cx - 4, cy - 12);
+      ctx.closePath();
+      ctx.stroke();
+      break;
+    }
+    case 'chrome':
+    case 'compass': {
+      ctx.beginPath();
+      ctx.arc(cx, cy, 21, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 9, 21, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - 20, cy);
+      ctx.lineTo(cx + 20, cy);
+      ctx.stroke();
+      break;
+    }
+    case 'maps': {
+      ctx.beginPath();
+      ctx.arc(cx, cy - 6, 14, Math.PI, 0);
+      ctx.quadraticCurveTo(cx + 14, cy + 8, cx, cy + 22);
+      ctx.quadraticCurveTo(cx - 14, cy + 8, cx - 14, cy - 6);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy - 6, 5, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'music':
+    case 'spotify':
+    case 'tiktok': {
+      ctx.beginPath();
+      ctx.moveTo(cx - 6, cy + 12);
+      ctx.lineTo(cx - 6, cy - 16);
+      ctx.lineTo(cx + 15, cy - 20);
+      ctx.lineTo(cx + 15, cy + 7);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx - 11, cy + 13, 6.5, 0, Math.PI * 2);
+      ctx.arc(cx + 10, cy + 8, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'gallery': {
+      drawRoundedSquircle(ctx, cx - 21, cy - 17, 42, 34, 7);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - 15, cy + 12);
+      ctx.lineTo(cx - 4, cy - 2);
+      ctx.lineTo(cx + 5, cy + 7);
+      ctx.lineTo(cx + 12, cy);
+      ctx.lineTo(cx + 18, cy + 12);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx + 9, cy - 8, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'calculator': {
+      drawRoundedSquircle(ctx, cx - 17, cy - 21, 34, 42, 7);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - 10, cy - 11);
+      ctx.lineTo(cx + 10, cy - 11);
+      ctx.stroke();
+      for (let r = 0; r < 2; r++) {
+        for (let c = 0; c < 3; c++) {
+          ctx.beginPath();
+          ctx.arc(cx - 8 + c * 8, cy + 1 + r * 10, 2.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      break;
+    }
+    case 'clock': {
+      ctx.beginPath();
+      ctx.arc(cx, cy, 21, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 12);
+      ctx.lineTo(cx, cy);
+      ctx.lineTo(cx + 9, cy + 5);
+      ctx.stroke();
+      break;
+    }
+    case 'calendar': {
+      drawRoundedSquircle(ctx, cx - 20, cy - 16, 40, 36, 7);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - 20, cy - 4);
+      ctx.lineTo(cx + 20, cy - 4);
+      ctx.moveTo(cx - 10, cy - 22);
+      ctx.lineTo(cx - 10, cy - 12);
+      ctx.moveTo(cx + 10, cy - 22);
+      ctx.lineTo(cx + 10, cy - 12);
+      ctx.stroke();
+      break;
+    }
+    case 'files': {
+      ctx.beginPath();
+      ctx.moveTo(cx - 21, cy - 14);
+      ctx.lineTo(cx - 5, cy - 14);
+      ctx.lineTo(cx, cy - 8);
+      ctx.lineTo(cx + 21, cy - 8);
+      ctx.lineTo(cx + 21, cy + 16);
+      ctx.lineTo(cx - 21, cy + 16);
+      ctx.closePath();
+      ctx.stroke();
+      break;
+    }
+    case 'mail': {
+      drawRoundedSquircle(ctx, cx - 22, cy - 15, 44, 30, 6);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - 20, cy - 12);
+      ctx.lineTo(cx, cy + 3);
+      ctx.lineTo(cx + 20, cy - 12);
+      ctx.stroke();
+      break;
+    }
+    case 'health': {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy + 18);
+      ctx.bezierCurveTo(cx - 26, cy + 2, cx - 22, cy - 20, cx, cy - 7);
+      ctx.bezierCurveTo(cx + 22, cy - 20, cx + 26, cy + 2, cx, cy + 18);
+      ctx.fill();
+      break;
+    }
+    default: {
+      ctx.beginPath();
+      ctx.arc(cx, cy, 18, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.font = '700 24px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(iconKey.slice(0, 1).toUpperCase(), cx, cy + 1);
+      break;
+    }
+  }
+
+  ctx.restore();
+}
+
 /**
- * Generates a high-res downloadable/installable 3D plush shortcut badge data URL
- * synced to the active Control Center theme, using devicePixelRatio capped at 1.25.
+ * Draws the exact 3D velvet/plush app icon onto a 192x192 <canvas>
+ * and returns a base64 PNG (`data:image/png;base64,...`) ready for
+ * `window.AndroidNative.pinShortcut(appName, packageName, iconBase64)`.
  */
-export function renderPlushBadgeDataUrl(
+export async function renderPlushIcon192Base64(
   icon: PlushAppIcon,
-  customLabel: string,
-  activeTheme?: { accentHex: string; wallpaperTint: string; isDarkSurface: boolean }
-): string {
-  const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
-  const size = 288;
+  activeTheme?: ControlTheme
+): Promise<string> {
+  const size = 192;
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round(size * dpr);
-  canvas.height = Math.round(size * dpr);
+  canvas.width = size;
+  canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (!ctx) return '';
 
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const style = COLORWAY_STYLES[icon.colorway];
+  const isDark = Boolean(activeTheme?.isDarkSurface);
 
-  // Soft outer cushion rounded squircle
-  const pad = 10;
-  const r = 68;
-  ctx.beginPath();
-  ctx.moveTo(pad + r, pad);
-  ctx.lineTo(size - pad - r, pad);
-  ctx.quadraticCurveTo(size - pad, pad, size - pad, pad + r);
-  ctx.lineTo(size - pad, size - pad - r);
-  ctx.quadraticCurveTo(size - pad, size - pad, size - pad - r, size - pad);
-  ctx.lineTo(pad + r, size - pad);
-  ctx.quadraticCurveTo(pad, size - pad, pad, size - pad - r);
-  ctx.lineTo(pad, pad + r);
-  ctx.quadraticCurveTo(pad, pad, pad + r, pad);
-  ctx.closePath();
+  // Load real macro tactile texture image (cached after first load)
+  const texUrl = activeTheme ? TEXTURE_URLS[activeTheme.material] : TEXTURE_URLS.fur;
+  const texImg = await loadTextureImage(texUrl);
 
+  // Outer 3D plush squircle path
+  const pad = 8;
+  const rad = 46;
+  drawRoundedSquircle(ctx, pad, pad, size - pad * 2, size - pad * 2, rad);
+
+  // Base gradient synced to active theme or pastel fur colorway
   const grad = ctx.createLinearGradient(0, 0, size, size);
   if (activeTheme) {
     grad.addColorStop(0, activeTheme.wallpaperTint);
@@ -422,76 +687,126 @@ export function renderPlushBadgeDataUrl(
   ctx.fillStyle = grad;
   ctx.fill();
 
-  // Tactile stitched inner seam
-  ctx.strokeStyle = activeTheme?.isDarkSurface
-    ? 'rgba(255,255,255,0.45)'
-    : 'rgba(255,255,255,0.82)';
-  ctx.lineWidth = 3.5;
-  ctx.setLineDash([8, 7]);
+  // Clip inside squircle for real plush/velvet/knit/felt texture & 3D bevel shading
+  ctx.save();
+  drawRoundedSquircle(ctx, pad, pad, size - pad * 2, size - pad * 2, rad);
+  ctx.clip();
+
+  if (activeTheme?.material === 'checkeredFur') {
+    const cell = 24;
+    for (let y = 0; y < size; y += cell) {
+      for (let x = 0; x < size; x += cell) {
+        const odd = ((x / cell) + (y / cell)) % 2 === 1;
+        ctx.fillStyle = odd ? 'rgba(242,155,192,0.34)' : 'rgba(35,31,36,0.28)';
+        ctx.fillRect(x, y, cell, cell);
+      }
+    }
+  }
+
+  if (texImg) {
+    ctx.globalAlpha = activeTheme ? Math.max(0.32, activeTheme.textureOpacity) : 0.42;
+    ctx.globalCompositeOperation = isDark ? 'soft-light' : 'multiply';
+    ctx.drawImage(texImg, 0, 0, size, size);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+  }
+
+  // Top-left 3D pillow highlight + bottom inner depth shadow
+  const topHighlight = ctx.createLinearGradient(0, pad, 0, size * 0.48);
+  topHighlight.addColorStop(
+    0,
+    activeTheme?.glossy ? 'rgba(255,255,255,0.52)' : 'rgba(255,255,255,0.34)'
+  );
+  topHighlight.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = topHighlight;
+  ctx.fillRect(0, 0, size, size * 0.5);
+
+  const bottomShade = ctx.createLinearGradient(0, size * 0.65, 0, size);
+  bottomShade.addColorStop(0, 'rgba(0,0,0,0)');
+  bottomShade.addColorStop(1, isDark ? 'rgba(0,0,0,0.45)' : 'rgba(40,20,35,0.22)');
+  ctx.fillStyle = bottomShade;
+  ctx.fillRect(0, size * 0.65, size, size * 0.35);
+
+  ctx.restore();
+
+  // Glowing outer rim border
+  drawRoundedSquircle(ctx, pad, pad, size - pad * 2, size - pad * 2, rad);
+  ctx.strokeStyle = activeTheme ? activeTheme.tileBorder : 'rgba(255,255,255,0.9)';
+  ctx.lineWidth = 3;
   ctx.stroke();
-  ctx.setLineDash([]);
 
-  // Center plush cushion medallion
-  ctx.fillStyle = activeTheme?.isDarkSurface
-    ? 'rgba(255,255,255,0.18)'
-    : 'rgba(255,255,255,0.86)';
+  // Tactile stitched inner seam
+  if (!activeTheme || activeTheme.stitched) {
+    drawRoundedSquircle(ctx, pad + 7, pad + 7, size - (pad + 7) * 2, size - (pad + 7) * 2, rad - 6);
+    ctx.strokeStyle = isDark ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.68)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 5]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Center frosted 3D medallion cushion
+  ctx.save();
+  ctx.shadowColor = isDark ? 'rgba(0,0,0,0.4)' : 'rgba(50,35,60,0.22)';
+  ctx.shadowBlur = 12;
+  ctx.shadowOffsetY = 4;
+  ctx.fillStyle = isDark ? 'rgba(255,255,255,0.92)' : 'rgba(255,255,255,0.88)';
   ctx.beginPath();
-  ctx.arc(size / 2, size / 2 - 14, 62, 0, Math.PI * 2);
+  ctx.arc(size / 2, size / 2, 46, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
 
-  // Center app monogram
-  ctx.fillStyle = activeTheme?.isDarkSurface ? '#ffffff' : icon.symbolColor;
-  ctx.font = '700 62px "Plus Jakarta Sans", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(customLabel.slice(0, 1).toUpperCase(), size / 2, size / 2 - 12);
+  // Crisp 3D App Vector Glyph inside center cushion
+  const glyphColor = activeTheme
+    ? isDark
+      ? activeTheme.wallpaperTint
+      : activeTheme.textColor
+    : icon.symbolColor;
+  drawAppVectorGlyph(ctx, icon.iconKey, size / 2, size / 2, glyphColor);
 
-  // Subtle embroidered app label along bottom inside badge
-  ctx.fillStyle = activeTheme?.isDarkSurface ? '#ffffff' : '#2a1f24';
-  ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText(customLabel.slice(0, 14), size / 2, size - 44);
-
-  // Tiny 3D daisy ornament
+  // Tiny 3D Daisy in top-right corner
   if (icon.hasDaisy) {
-    const cx = size - 56;
-    const cy = 56;
-    ctx.fillStyle = '#ffffff';
+    const cx = size - 36;
+    const cy = 36;
+    ctx.fillStyle = activeTheme?.ornament === 'pink-daisy' ? '#ffb8d1' : '#ffffff';
     for (let i = 0; i < 6; i++) {
       const a = (i * Math.PI) / 3;
       ctx.beginPath();
-      ctx.arc(cx + Math.cos(a) * 14, cy + Math.sin(a) * 14, 9.5, 0, Math.PI * 2);
+      ctx.arc(cx + Math.cos(a) * 10, cy + Math.sin(a) * 10, 6.8, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.fillStyle = '#f7ca48';
+    ctx.fillStyle = activeTheme ? activeTheme.accentHex : '#f7ca48';
     ctx.beginPath();
-    ctx.arc(cx, cy, 9.5, 0, Math.PI * 2);
+    ctx.arc(cx, cy, 6.5, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Tiny satin bow
+  // Tiny 3D Satin Ribbon Bow at bottom center
   if (icon.hasRibbon) {
+    const bx = size / 2;
+    const by = size - 24;
     ctx.fillStyle = activeTheme ? activeTheme.accentHex : icon.ribbonColor;
     ctx.beginPath();
-    ctx.ellipse(size / 2 - 16, 42, 14, 8, -0.2, 0, Math.PI * 2);
-    ctx.ellipse(size / 2 + 16, 42, 14, 8, 0.2, 0, Math.PI * 2);
+    ctx.ellipse(bx - 13, by, 12, 7, -0.22, 0, Math.PI * 2);
+    ctx.ellipse(bx + 13, by, 12, 7, 0.22, 0, Math.PI * 2);
     ctx.fill();
+    ctx.fillStyle = '#fff5f8';
     ctx.beginPath();
-    ctx.arc(size / 2, 42, 7, 0, Math.PI * 2);
+    ctx.arc(bx, by, 5.5, 0, Math.PI * 2);
     ctx.fill();
   }
 
   return canvas.toDataURL('image/png');
 }
 
-export function downloadPlushIconPNG(
+export async function downloadPlushIcon192PNG(
   icon: PlushAppIcon,
-  customLabel: string,
-  activeTheme?: { accentHex: string; wallpaperTint: string; isDarkSurface: boolean }
-): string {
-  const dataUrl = renderPlushBadgeDataUrl(icon, customLabel, activeTheme);
+  activeTheme?: ControlTheme
+): Promise<string> {
+  const dataUrl = await renderPlushIcon192Base64(icon, activeTheme);
   if (!dataUrl) return '';
   const link = document.createElement('a');
-  link.download = `${icon.id}-plush-shortcut.png`;
+  link.download = `${icon.id}-velvet-192.png`;
   link.href = dataUrl;
   link.click();
   return dataUrl;

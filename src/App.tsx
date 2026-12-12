@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import {
   PLUSH_APP_ICONS,
-  renderPlushBadgeDataUrl,
+  renderPlushIcon192Base64,
   type PlushAppIcon,
 } from './data/plushIcons';
 import {
@@ -16,7 +16,12 @@ import {
   FREE_THEME_IDS,
   type ControlTheme,
 } from './data/themes';
-import { setRealTorch, triggerHaptic } from './utils/androidBridge';
+import {
+  activateAndroidOverlay,
+  pinAndroidNativeShortcut,
+  setRealTorch,
+  triggerHaptic,
+} from './utils/androidBridge';
 import {
   ControlCenterView,
   INITIAL_CC_STATE,
@@ -198,8 +203,9 @@ export default function App() {
 
   /**
    * One-Tap "Apply Theme & Activate" Magic:
-   * Immediately transforms the Control Center + auto-synced 24 Plush Icons
-   * with a smooth GPU-composited radial ripple wave and activates edge swipe.
+   * Calls `window.AndroidNative.activateOverlay(JSON.stringify(activeTheme))` so Android
+   * launches the floating edge Velvet Control Center over all apps, triggers the 60 FPS
+   * ripple animation, and displays "Theme Applied! Swipe from Right Edge Anytime".
    */
   const applyAndActivateTheme = (theme: ControlTheme, openOverlayIfAlreadyActive = false) => {
     triggerHaptic(22);
@@ -209,10 +215,13 @@ export default function App() {
     setActivationRippleKey((k) => k + 1);
     setActiveTab('control');
 
+    // Start floating Android edge overlay over all apps
+    activateAndroidOverlay(theme);
+
     if (wasAlreadyActivated && openOverlayIfAlreadyActive) {
       setActivatedOverlayOpen(true);
     } else {
-      showToast(`${theme.name} active! All 24 icons synced.`);
+      showToast('Theme Applied! Swipe from Right Edge Anytime');
     }
   };
 
@@ -266,26 +275,30 @@ export default function App() {
     });
   };
 
-  const handleApplyAllIcons = () => {
+  const handleApplyAllIcons = (syncWithTheme: boolean) => {
     const allEntries = PLUSH_APP_ICONS.map((icon) => ({
       id: icon.id,
       label: icon.name,
     }));
     setHomeIcons(allEntries);
 
-    // If native Android shortcut pinning bridge is present, pin top starter icons cleanly
-    if (typeof window !== 'undefined' && typeof window.Android?.pinShortcut === 'function') {
-      try {
-        PLUSH_APP_ICONS.slice(0, 4).forEach((icon) => {
-          const dataUrl = renderPlushBadgeDataUrl(icon, icon.name, activeTheme);
-          window.Android?.pinShortcut?.(icon.packageName, icon.name, dataUrl);
-        });
-      } catch {
-        // ignore bridge error
-      }
-    }
+    const themeForExport = syncWithTheme ? activeTheme : undefined;
 
-    showToast(`All 24 ${activeTheme.name} plush icons applied!`);
+    // Render exact 192x192 base64 PNGs and pin via window.AndroidNative.pinShortcut
+    void (async () => {
+      let pinnedCount = 0;
+      for (const icon of PLUSH_APP_ICONS) {
+        const iconBase64 = await renderPlushIcon192Base64(icon, themeForExport);
+        if (pinAndroidNativeShortcut(icon.name, icon.packageName, iconBase64)) {
+          pinnedCount += 1;
+        }
+      }
+      if (pinnedCount > 0) {
+        showToast(`Pinned ${pinnedCount} ${activeTheme.name} plush icons to Home Screen!`);
+      } else {
+        showToast(`All 24 ${activeTheme.name} plush icons synced & ready!`);
+      }
+    })();
   };
 
   const handleTurnOffScreenFlash = () => {

@@ -12,20 +12,24 @@ import {
 import {
   COLORWAY_STYLES,
   PLUSH_APP_ICONS,
-  downloadPlushIconPNG,
-  renderPlushBadgeDataUrl,
+  downloadPlushIcon192PNG,
+  renderPlushIcon192Base64,
   type PlushAppIcon,
   type PlushColorway,
 } from '../data/plushIcons';
 import type { ControlTheme } from '../data/themes';
-import { launchAndroidPackage, triggerHaptic } from '../utils/androidBridge';
+import {
+  launchAndroidPackage,
+  pinAndroidNativeShortcut,
+  triggerHaptic,
+} from '../utils/androidBridge';
 import { PlushIconTile } from './PlushIconTile';
 
 interface PlushIconsViewProps {
   activeTheme: ControlTheme;
   addedIconIds: string[];
   onToggleHomeIcon: (icon: PlushAppIcon, customLabel: string) => void;
-  onApplyAllIcons: () => void;
+  onApplyAllIcons: (syncWithTheme: boolean) => void;
   onToast: (message: string) => void;
 }
 
@@ -41,7 +45,7 @@ export function PlushIconsView({
   const [query, setQuery] = useState('');
   const [selectedIcon, setSelectedIcon] = useState<PlushAppIcon | null>(null);
   const [customLabel, setCustomLabel] = useState('');
-  const [installState, setInstallState] = useState<'configure' | 'installed'>('configure');
+  const [installState, setInstallState] = useState<'configure' | 'pinning' | 'installed'>('configure');
   const [badgePreviewUrl, setBadgePreviewUrl] = useState<string>('');
   const [appliedAllPulse, setAppliedAllPulse] = useState(false);
 
@@ -71,52 +75,54 @@ export function PlushIconsView({
 
   const handleApplyAllClick = () => {
     triggerHaptic(20);
-    onApplyAllIcons();
+    onApplyAllIcons(syncWithTheme);
     setAppliedAllPulse(true);
     window.setTimeout(() => setAppliedAllPulse(false), 750);
   };
 
-  const handleInstallShortcut = () => {
-    if (!selectedIcon) return;
+  /**
+   * Draws the exact 3D plush icon onto a 192x192 <canvas> as a base64 PNG
+   * and invokes `window.AndroidNative.pinShortcut(appName, packageName, iconBase64)`
+   * so Android places the custom velvet/plush icon right onto the Home Screen.
+   */
+  const handleInstallShortcut = async () => {
+    if (!selectedIcon || installState === 'pinning') return;
     triggerHaptic(16);
-    const label = customLabel.trim() || selectedIcon.name;
-    const exportTheme = syncWithTheme ? activeTheme : undefined;
+    setInstallState('pinning');
 
-    // 1. Render & download the installable theme-matched 3D Plush Shortcut Badge PNG
-    const dataUrl = downloadPlushIconPNG(selectedIcon, label, exportTheme);
-    setBadgePreviewUrl(
-      dataUrl || renderPlushBadgeDataUrl(selectedIcon, label, exportTheme)
-    );
+    const appName = customLabel.trim() || selectedIcon.name;
+    const themeForExport = syncWithTheme ? activeTheme : undefined;
 
-    // 2. Pin directly via Android native shortcut bridge if available in APK
-    let nativePinned = false;
-    if (typeof window !== 'undefined' && typeof window.Android?.pinShortcut === 'function') {
-      try {
-        nativePinned = Boolean(
-          window.Android.pinShortcut(selectedIcon.packageName, label, dataUrl)
-        );
-      } catch {
-        nativePinned = false;
+    try {
+      const iconBase64 = await renderPlushIcon192Base64(selectedIcon, themeForExport);
+      setBadgePreviewUrl(iconBase64);
+
+      // 1. Call real Android native shortcut pinner: window.AndroidNative.pinShortcut(appName, packageName, iconBase64)
+      const nativePinned = pinAndroidNativeShortcut(
+        appName,
+        selectedIcon.packageName,
+        iconBase64
+      );
+
+      // 2. Save to in-app Active Home Screen layout
+      onToggleHomeIcon(selectedIcon, appName);
+      setInstallState('installed');
+
+      if (nativePinned) {
+        onToast(`Pinned "${appName}" velvet icon to your Home Screen!`);
+      } else {
+        // Web preview fallback: download the crisp 192x192 base64 PNG shortcut badge
+        if (iconBase64) {
+          const link = document.createElement('a');
+          link.download = `${selectedIcon.id}-velvet-192.png`;
+          link.href = iconBase64;
+          link.click();
+        }
+        onToast(`Saved 192×192 "${appName}" icon & added to Home preview`);
       }
-    }
-
-    // 3. Save to in-app Active Home Screen layout
-    onToggleHomeIcon(selectedIcon, label);
-
-    // 4. Launch real Android package intent on Android devices
-    const { launched } = launchAndroidPackage(
-      selectedIcon.packageName,
-      selectedIcon.actionIntent
-    );
-
-    setInstallState('installed');
-
-    if (nativePinned) {
-      onToast(`Pinned "${label}" to Android Home Screen`);
-    } else if (launched) {
-      onToast(`Shortcut saved & opening ${selectedIcon.name}`);
-    } else {
-      onToast(`"${label}" added & shortcut PNG saved`);
+    } catch {
+      setInstallState('configure');
+      onToast('Could not generate plush icon PNG. Please try again.');
     }
   };
 
@@ -133,16 +139,14 @@ export function PlushIconsView({
     );
   };
 
-  const handleDownloadOnly = () => {
+  const handleDownloadOnly = async () => {
     if (!selectedIcon) return;
-    const label = customLabel.trim() || selectedIcon.name;
-    const url = downloadPlushIconPNG(
+    const url = await downloadPlushIcon192PNG(
       selectedIcon,
-      label,
       syncWithTheme ? activeTheme : undefined
     );
     setBadgePreviewUrl(url);
-    onToast(`Downloaded "${label}" shortcut PNG`);
+    onToast(`Downloaded 192×192 "${customLabel.trim() || selectedIcon.name}" PNG`);
   };
 
   return (
@@ -155,8 +159,8 @@ export function PlushIconsView({
           </h1>
           <p className="mt-1 text-sm text-stone-600">
             {syncWithTheme
-              ? `Auto-synced to ${activeTheme.name} · ${activeTheme.materialLabel}`
-              : 'Classic Pastel Pack · Lavender, baby blue, and cream fur'}
+              ? `Auto-synced to ${activeTheme.name} · Tap any icon to pin 192×192 shortcut`
+              : 'Classic Pastel Pack · Tap any icon to pin 192×192 shortcut'}
           </p>
         </div>
 
@@ -190,7 +194,6 @@ export function PlushIconsView({
       {/* Theme Sync Mode Selector + Search Row */}
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          {/* Auto-Sync vs Classic Pastel Segmented Control */}
           <div className="inline-flex items-center gap-1 rounded-2xl bg-stone-200/70 p-1">
             <button
               type="button"
@@ -216,7 +219,6 @@ export function PlushIconsView({
             </button>
           </div>
 
-          {/* Colorway filter shown when Classic Pastel is selected */}
           {!syncWithTheme && (
             <div className="inline-flex items-center gap-1 rounded-2xl bg-stone-200/70 p-1">
               {(
@@ -316,7 +318,7 @@ export function PlushIconsView({
         </div>
       )}
 
-      {/* One-Tap "Add Icon to Home Screen" Modal */}
+      {/* One-Tap "Apply / Add to Home Screen" Modal */}
       {selectedIcon && (
         <div
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-3 backdrop-blur-sm sm:items-center sm:p-6"
@@ -338,11 +340,11 @@ export function PlushIconsView({
                   className="font-display text-xl font-semibold text-stone-900"
                 >
                   {installState === 'installed'
-                    ? 'Icon Ready for Home Screen'
+                    ? 'Plush Icon Pinned'
                     : 'Add Icon to Home Screen'}
                 </h2>
                 <p className="mt-0.5 truncate text-xs text-stone-500">
-                  {syncWithTheme ? activeTheme.name : 'Classic Pastel'} · {selectedIcon.packageName}
+                  192×192 PNG · {selectedIcon.packageName}
                 </p>
               </div>
               <button
@@ -355,7 +357,7 @@ export function PlushIconsView({
               </button>
             </div>
 
-            {/* Zoomed Theme-Synced 3D Icon Preview */}
+            {/* Zoomed Theme-Synced 3D Icon Preview (shows actual 192x192 rendered canvas PNG once pinned) */}
             <div
               className="mt-4 flex flex-col items-center justify-center rounded-3xl py-6"
               style={{ background: activeTheme.wallpaperGradient }}
@@ -363,9 +365,9 @@ export function PlushIconsView({
               {installState === 'installed' && badgePreviewUrl ? (
                 <img
                   src={badgePreviewUrl}
-                  alt={`${customLabel || selectedIcon.name} plush shortcut badge`}
+                  alt={`${customLabel || selectedIcon.name} 192x192 plush icon`}
                   referrerPolicy="no-referrer"
-                  className="h-28 w-28 rounded-[30px] shadow-xl"
+                  className="h-28 w-28 rounded-[28px] shadow-xl"
                 />
               ) : (
                 <PlushIconTile
@@ -386,7 +388,7 @@ export function PlushIconsView({
                 htmlFor="shortcut-label"
                 className="block text-xs font-semibold text-stone-700"
               >
-                Shortcut Label
+                Home Screen App Name
               </label>
               <input
                 id="shortcut-label"
@@ -398,42 +400,41 @@ export function PlushIconsView({
               />
             </div>
 
-            {/* 1-Tap Android Shortcut Setup Guide */}
+            {/* Concise Android Native Pinning Note */}
             <div className="mt-4 rounded-2xl border border-stone-200/80 bg-white p-3.5">
               <div className="flex items-center gap-2 text-xs font-semibold text-stone-900">
                 <Smartphone className="h-4 w-4 text-stone-600" />
-                <span>1-Tap Android Shortcut Setup</span>
+                <span>Direct Home Screen Shortcut</span>
               </div>
-              <ol className="mt-2 space-y-1.5 text-xs leading-relaxed text-stone-600">
-                <li>
-                  1. Tap <strong className="text-stone-900">Add Icon to Home Screen</strong> to pin the icon badge and link <span className="font-mono text-[11px] text-stone-800">{selectedIcon.packageName}</span>.
-                </li>
-                <li>
-                  2. On launchers without direct pinning, long-press your Home Screen, pick <strong className="text-stone-900">Widgets</strong>, and choose the saved plush badge.
-                </li>
-              </ol>
+              <p className="mt-1.5 text-xs leading-relaxed text-stone-600">
+                Renders this exact 3D plush icon at <strong className="text-stone-900">192×192px</strong> and pins a shortcut linked to{' '}
+                <span className="font-mono text-[11px] text-stone-800">{selectedIcon.packageName}</span> onto your Android home screen.
+              </p>
             </div>
 
             {/* Action Buttons */}
             <div className="mt-5 flex flex-col gap-2.5">
               <button
                 type="button"
-                onClick={handleInstallShortcut}
-                className="tactile-press flex h-12 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold text-white shadow-md"
+                disabled={installState === 'pinning'}
+                onClick={() => void handleInstallShortcut()}
+                className="tactile-press flex h-12 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold text-white shadow-md disabled:opacity-70"
                 style={{
                   background: activeTheme.ctaGradient,
                   color: activeTheme.ctaTextColor,
                 }}
               >
-                {installState === 'installed' ? (
+                {installState === 'pinning' ? (
+                  <span className="whitespace-nowrap">Rendering 192×192 Icon...</span>
+                ) : installState === 'installed' ? (
                   <>
                     <Check className="h-4 w-4" strokeWidth={2.5} />
-                    <span className="whitespace-nowrap">Added to Home Screen · Re-save</span>
+                    <span className="whitespace-nowrap">Applied to Home Screen · Pin Again</span>
                   </>
                 ) : (
                   <>
                     <Plus className="h-4 w-4" />
-                    <span className="whitespace-nowrap">Add Icon to Home Screen</span>
+                    <span className="whitespace-nowrap">Apply & Add to Home Screen</span>
                   </>
                 )}
               </button>
@@ -450,11 +451,11 @@ export function PlushIconsView({
 
                 <button
                   type="button"
-                  onClick={handleDownloadOnly}
+                  onClick={() => void handleDownloadOnly()}
                   className="tactile-press flex h-11 items-center justify-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 text-xs font-semibold text-stone-800 hover:bg-stone-50"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  <span className="whitespace-nowrap">Save PNG</span>
+                  <span className="whitespace-nowrap">Save 192px PNG</span>
                 </button>
               </div>
             </div>
