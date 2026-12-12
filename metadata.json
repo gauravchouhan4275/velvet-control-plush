@@ -1,0 +1,6 @@
+{
+  "name": "Velvet Control & Plush Icons",
+  "description": "Tactile 3D Velvet & Plush Control Center Studio featuring 20 curated plush, velvet, knit, felt, and glass themes alongside 24 pastel plush home screen app icons.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
