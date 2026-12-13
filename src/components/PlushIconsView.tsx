@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Download,
   ExternalLink,
   Plus,
+  RefreshCw,
   Search,
   Smartphone,
   Sparkles,
@@ -17,13 +18,17 @@ import {
   type PlushAppIcon,
   type PlushColorway,
 } from '../data/plushIcons';
-import type { ControlTheme } from '../data/themes';
+import { TEXTURE_URLS, type ControlTheme } from '../data/themes';
 import {
+  getInstalledPhoneApps,
   launchAndroidPackage,
+  launchInstalledAndroidApp,
   pinAndroidNativeShortcut,
   triggerHaptic,
+  type InstalledPhoneApp,
 } from '../utils/androidBridge';
 import { PlushIconTile } from './PlushIconTile';
+import { FluffyHeartSVG, PlushDaisySVG, SatinBowSVG } from './ThemeOrnaments';
 
 interface PlushIconsViewProps {
   activeTheme: ControlTheme;
@@ -33,6 +38,171 @@ interface PlushIconsViewProps {
   onToast: (message: string) => void;
 }
 
+/**
+ * Renders any arbitrary installed Android app inside a clean, full-size
+ * theme-synced 3D velvet/plush icon tile with ZERO mini app badge.
+ */
+function InstalledAppPlushTile({
+  app,
+  matchedIcon,
+  theme,
+  syncWithTheme,
+  index,
+}: {
+  app: InstalledPhoneApp;
+  matchedIcon?: PlushAppIcon;
+  theme: ControlTheme;
+  syncWithTheme: boolean;
+  index: number;
+}) {
+  if (matchedIcon) {
+    return (
+      <PlushIconTile
+        icon={matchedIcon}
+        size="md"
+        theme={theme}
+        syncWithTheme={syncWithTheme}
+        index={index}
+      />
+    );
+  }
+
+  // Generic installed app rendered in the exact active velvet/fur/felt/glass aesthetic
+  const paletteSlot =
+    theme.quickButtonPalette?.[index % (theme.quickButtonPalette.length || 1)];
+  const surfaceBg = paletteSlot
+    ? paletteSlot
+    : index % 2 === 0
+    ? theme.tileBg
+    : theme.tileAltBg;
+
+  const isDarkTile =
+    theme.isDarkSurface ||
+    paletteSlot === '#243a5e' ||
+    paletteSlot === '#b54630' ||
+    paletteSlot === '#29252b' ||
+    paletteSlot === '#615c63';
+
+  const depthClass =
+    theme.material === 'chocolateGlass'
+      ? 'plush-choco-3d gloss-specular'
+      : theme.material === 'iceGlass'
+      ? 'plush-glass-3d gloss-specular backdrop-blur-md'
+      : isDarkTile
+      ? 'plush-pillow-dark'
+      : 'plush-icon-3d';
+
+  const stitchClass = theme.stitched
+    ? isDarkTile
+      ? 'stitched-inner-dark'
+      : 'stitched-inner'
+    : '';
+
+  const showHeartCharm =
+    theme.ornament === 'quilted-hearts' ||
+    theme.ornament === 'love-felt' ||
+    theme.ornament === 'pink-leopard-check';
+
+  const normalizedIconSrc = app.iconBase64
+    ? app.iconBase64.startsWith('data:')
+      ? app.iconBase64
+      : `data:image/png;base64,${app.iconBase64}`
+    : null;
+
+  return (
+    <div
+      className={`relative flex h-[68px] w-[68px] select-none items-center justify-center rounded-[22px] transition-[background,border-color,box-shadow] duration-300 ${depthClass} ${stitchClass}`}
+      style={{
+        background: surfaceBg,
+        border: `1.5px solid ${theme.tileBorder}`,
+      }}
+    >
+      {/* Checkered fur pattern when active */}
+      {theme.material === 'checkeredFur' && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] opacity-40"
+          style={{
+            backgroundImage:
+              'linear-gradient(45deg, #f29bc0 25%, transparent 25%), linear-gradient(-45deg, #f29bc0 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #69626b 75%), linear-gradient(-45deg, transparent 75%, #231f24 75%)',
+            backgroundSize: '20px 20px',
+            backgroundPosition: '0 0, 0 10px, 10px -10px, -10px 0',
+          }}
+        />
+      )}
+
+      {/* Macro plush/velvet/knit/felt texture */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"
+        style={{
+          backgroundImage: `url(${TEXTURE_URLS[theme.material]})`,
+          backgroundSize: theme.material === 'knit' ? '90px 90px' : '115px 115px',
+          opacity: Math.max(0.3, theme.textureOpacity),
+          mixBlendMode: theme.textureBlend,
+        }}
+      />
+
+      {/* Center cushion holding either clean native app icon or monogram (zero corner mini badge) */}
+      <div
+        className="relative z-10 flex h-11 w-11 items-center justify-center overflow-hidden rounded-full backdrop-blur-[2px]"
+        style={{
+          background: isDarkTile ? theme.iconActiveBg : 'rgba(255, 255, 255, 0.82)',
+          boxShadow: isDarkTile
+            ? '0 4px 12px rgba(0,0,0,0.35), inset 0 1.5px 3px rgba(255,255,255,0.45)'
+            : 'inset 0 2px 4px rgba(255,255,255,0.9), 0 4px 10px rgba(45,30,60,0.18)',
+        }}
+      >
+        {normalizedIconSrc ? (
+          <img
+            src={normalizedIconSrc}
+            alt={app.name}
+            referrerPolicy="no-referrer"
+            className="h-7 w-7 rounded-lg object-contain"
+          />
+        ) : (
+          <span
+            className="font-display text-lg font-bold leading-none"
+            style={{
+              color: isDarkTile ? theme.iconActiveColor : theme.textColor,
+            }}
+          >
+            {app.name.slice(0, 1).toUpperCase()}
+          </span>
+        )}
+      </div>
+
+      {/* Subtle matching charm */}
+      {index % 2 === 0 ? (
+        <div className="pointer-events-none absolute -right-1.5 -top-1.5 z-20">
+          {showHeartCharm ? (
+            <FluffyHeartSVG
+              color={theme.accentHex}
+              highlight="#ffe3f0"
+              className="h-5 w-5"
+            />
+          ) : (
+            <PlushDaisySVG
+              petalColor={theme.ornament === 'pink-daisy' ? '#ffb8d1' : '#ffffff'}
+              centerColor={theme.accentHex}
+              className="h-5 w-5"
+            />
+          )}
+        </div>
+      ) : (
+        <div className="pointer-events-none absolute -bottom-1.5 left-1/2 z-20 -translate-x-1/2">
+          <SatinBowSVG
+            primary={theme.accentHex}
+            secondary="#fff4f8"
+            shadow={isDarkTile ? '#1c1418' : theme.textColor}
+            className="h-4 w-7"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function PlushIconsView({
   activeTheme,
   addedIconIds,
@@ -40,6 +210,7 @@ export function PlushIconsView({
   onApplyAllIcons,
   onToast,
 }: PlushIconsViewProps) {
+  const [sectionTab, setSectionTab] = useState<'installed' | 'pack'>('installed');
   const [syncWithTheme, setSyncWithTheme] = useState(true);
   const [colorFilter, setColorFilter] = useState<'all' | PlushColorway>('all');
   const [query, setQuery] = useState('');
@@ -48,6 +219,51 @@ export function PlushIconsView({
   const [installState, setInstallState] = useState<'configure' | 'pinning' | 'installed'>('configure');
   const [badgePreviewUrl, setBadgePreviewUrl] = useState<string>('');
   const [appliedAllPulse, setAppliedAllPulse] = useState(false);
+
+  // Real installed Android phone apps from window.AndroidNative.getInstalledApps()
+  const [installedApps, setInstalledApps] = useState<InstalledPhoneApp[]>([]);
+  const [loadedFromNative, setLoadedFromNative] = useState(false);
+
+  const loadDeviceApps = (notify = false) => {
+    const { apps, fromNative } = getInstalledPhoneApps();
+    if (fromNative && apps.length > 0) {
+      setInstalledApps(apps);
+      setLoadedFromNative(true);
+      if (notify) onToast(`Loaded ${apps.length} installed phone apps`);
+    } else {
+      // Preview fallback populated with real Android app packages so grid is immediately usable
+      setInstalledApps(
+        PLUSH_APP_ICONS.map((item) => ({
+          name: item.name,
+          packageName: item.packageName,
+        }))
+      );
+      setLoadedFromNative(false);
+      if (notify) onToast('Refreshed app drawer list');
+    }
+  };
+
+  useEffect(() => {
+    loadDeviceApps(false);
+  }, []);
+
+  const iconByPackage = useMemo(() => {
+    const map = new Map<string, PlushAppIcon>();
+    for (const icon of PLUSH_APP_ICONS) {
+      map.set(icon.packageName.toLowerCase(), icon);
+    }
+    return map;
+  }, []);
+
+  const filteredInstalledApps = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return installedApps;
+    return installedApps.filter(
+      (app) =>
+        app.name.toLowerCase().includes(q) ||
+        app.packageName.toLowerCase().includes(q)
+    );
+  }, [installedApps, query]);
 
   const filteredIcons = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -80,10 +296,19 @@ export function PlushIconsView({
     window.setTimeout(() => setAppliedAllPulse(false), 750);
   };
 
+  const handleLaunchInstalledApp = (app: InstalledPhoneApp) => {
+    const matched = iconByPackage.get(app.packageName.toLowerCase());
+    const launched = launchInstalledAndroidApp(app.packageName, matched?.actionIntent);
+    onToast(
+      launched
+        ? `Launching ${app.name}`
+        : `Opening ${app.name} (${app.packageName})`
+    );
+  };
+
   /**
    * Draws the exact 3D plush icon onto a 192x192 <canvas> as a base64 PNG
-   * and invokes `window.AndroidNative.pinShortcut(appName, packageName, iconBase64)`
-   * so Android places the custom velvet/plush icon right onto the Home Screen.
+   * and invokes `window.AndroidNative.pinShortcut(appName, packageName, iconBase64)`.
    */
   const handleInstallShortcut = async () => {
     if (!selectedIcon || installState === 'pinning') return;
@@ -97,21 +322,18 @@ export function PlushIconsView({
       const iconBase64 = await renderPlushIcon192Base64(selectedIcon, themeForExport);
       setBadgePreviewUrl(iconBase64);
 
-      // 1. Call real Android native shortcut pinner: window.AndroidNative.pinShortcut(appName, packageName, iconBase64)
       const nativePinned = pinAndroidNativeShortcut(
         appName,
         selectedIcon.packageName,
         iconBase64
       );
 
-      // 2. Save to in-app Active Home Screen layout
       onToggleHomeIcon(selectedIcon, appName);
       setInstallState('installed');
 
       if (nativePinned) {
         onToast(`Pinned "${appName}" velvet icon to your Home Screen!`);
       } else {
-        // Web preview fallback: download the crisp 192x192 base64 PNG shortcut badge
         if (iconBase64) {
           const link = document.createElement('a');
           link.download = `${selectedIcon.id}-velvet-192.png`;
@@ -155,12 +377,14 @@ export function PlushIconsView({
       <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="font-display text-2xl font-semibold tracking-tight text-stone-900 sm:text-3xl text-balance">
-            3D Plush App Icons
+            Velvet Home Launcher & Plush Icons
           </h1>
           <p className="mt-1 text-sm text-stone-600">
-            {syncWithTheme
-              ? `Auto-synced to ${activeTheme.name} · Tap any icon to pin 192×192 shortcut`
-              : 'Classic Pastel Pack · Tap any icon to pin 192×192 shortcut'}
+            {sectionTab === 'installed'
+              ? `${filteredInstalledApps.length} installed phone apps · Auto-styled in ${activeTheme.name} · Tap to launch directly`
+              : syncWithTheme
+              ? `24 custom plush icons synced to ${activeTheme.name}`
+              : 'Classic Pastel Pack · Lavender, baby blue, and cream fur'}
           </p>
         </div>
 
@@ -191,35 +415,61 @@ export function PlushIconsView({
         </button>
       </div>
 
-      {/* Theme Sync Mode Selector + Search Row */}
+      {/* View Switcher (Installed Phone Apps vs 24 Custom Shortcuts) + Search */}
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex items-center gap-1 rounded-2xl bg-stone-200/70 p-1">
             <button
               type="button"
-              onClick={() => setSyncWithTheme(true)}
+              onClick={() => setSectionTab('installed')}
               className={`min-h-[38px] whitespace-nowrap rounded-xl px-3.5 text-xs font-semibold transition-colors ${
+                sectionTab === 'installed'
+                  ? 'bg-white text-stone-900 shadow-sm'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              Installed Phone Apps ({installedApps.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSectionTab('pack')}
+              className={`min-h-[38px] whitespace-nowrap rounded-xl px-3.5 text-xs font-semibold transition-colors ${
+                sectionTab === 'pack'
+                  ? 'bg-white text-stone-900 shadow-sm'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              24 Pin Shortcuts
+            </button>
+          </div>
+
+          {/* Sync Mode Toggle */}
+          <div className="inline-flex items-center gap-1 rounded-2xl bg-stone-200/70 p-1">
+            <button
+              type="button"
+              onClick={() => setSyncWithTheme(true)}
+              className={`min-h-[38px] whitespace-nowrap rounded-xl px-3 text-xs font-semibold transition-colors ${
                 syncWithTheme
                   ? 'bg-white text-stone-900 shadow-sm'
                   : 'text-stone-600 hover:text-stone-900'
               }`}
             >
-              Synced to Theme
+              Synced
             </button>
             <button
               type="button"
               onClick={() => setSyncWithTheme(false)}
-              className={`min-h-[38px] whitespace-nowrap rounded-xl px-3.5 text-xs font-semibold transition-colors ${
+              className={`min-h-[38px] whitespace-nowrap rounded-xl px-3 text-xs font-semibold transition-colors ${
                 !syncWithTheme
                   ? 'bg-white text-stone-900 shadow-sm'
                   : 'text-stone-600 hover:text-stone-900'
               }`}
             >
-              Classic Pastel
+              Pastel
             </button>
           </div>
 
-          {!syncWithTheme && (
+          {sectionTab === 'pack' && !syncWithTheme && (
             <div className="inline-flex items-center gap-1 rounded-2xl bg-stone-200/70 p-1">
               {(
                 [
@@ -246,21 +496,91 @@ export function PlushIconsView({
           )}
         </div>
 
-        <div className="relative w-full sm:w-64">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search app icons..."
-            aria-label="Search app icons"
-            className="h-11 w-full rounded-2xl border border-stone-200/90 bg-white pl-10 pr-4 text-sm text-stone-900 placeholder:text-stone-400 focus:border-stone-400 focus:outline-none"
-          />
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1 sm:w-56">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={
+                sectionTab === 'installed' ? 'Search installed apps...' : 'Search shortcuts...'
+              }
+              aria-label="Search apps"
+              className="h-11 w-full rounded-2xl border border-stone-200/90 bg-white pl-10 pr-4 text-sm text-stone-900 placeholder:text-stone-400 focus:border-stone-400 focus:outline-none"
+            />
+          </div>
+
+          {sectionTab === 'installed' && (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(10);
+                loadDeviceApps(true);
+              }}
+              aria-label="Refresh installed phone apps"
+              title="Refresh installed phone apps"
+              className="tactile-press flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-stone-200/90 bg-white text-stone-700 hover:bg-stone-50"
+            >
+              <RefreshCw className="h-4 w-4" />
+            </button>
+          )}
         </div>
       </div>
 
-      {/* 24 Theme-Synced Plush Icons Grid */}
-      {filteredIcons.length === 0 ? (
+      {/* SECTION A: Installed Phone Apps Grid (Direct Native Launch, ZERO mini app badge!) */}
+      {sectionTab === 'installed' ? (
+        <div>
+          <div className="mb-3 flex items-center justify-between text-xs text-stone-500">
+            <span>
+              {loadedFromNative
+                ? 'Live apps from Android device · Zero shortcut watermark'
+                : 'Device launcher preview · Connects to AndroidNative.getInstalledApps() on APK'}
+            </span>
+          </div>
+
+          {filteredInstalledApps.length === 0 ? (
+            <div className="rounded-3xl border border-stone-200 bg-white/80 py-14 text-center">
+              <p className="text-sm font-medium text-stone-600">
+                No installed apps match "{query}".
+              </p>
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="mt-3 rounded-xl bg-stone-900 px-4 py-2 text-xs font-semibold text-white"
+              >
+                Clear search
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-4 gap-x-2.5 gap-y-5 sm:grid-cols-5 md:grid-cols-6">
+              {filteredInstalledApps.map((app, idx) => {
+                const matched = iconByPackage.get(app.packageName.toLowerCase());
+                return (
+                  <button
+                    key={app.packageName}
+                    type="button"
+                    onClick={() => handleLaunchInstalledApp(app)}
+                    className="tactile-press group flex flex-col items-center rounded-2xl p-1.5 text-center transition-colors hover:bg-white/75 focus-visible:outline-2 focus-visible:outline-stone-900"
+                  >
+                    <InstalledAppPlushTile
+                      app={app}
+                      matchedIcon={matched}
+                      theme={activeTheme}
+                      syncWithTheme={syncWithTheme}
+                      index={idx}
+                    />
+                    <span className="mt-2 w-full truncate text-xs font-semibold text-stone-800">
+                      {app.name}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : /* SECTION B: 24 Custom Plush Shortcuts Pack (Pin 192x192 Icon Modal) */
+      filteredIcons.length === 0 ? (
         <div className="rounded-3xl border border-stone-200 bg-white/80 py-14 text-center">
           <p className="text-sm font-medium text-stone-600">
             No icons match "{query}".
@@ -318,7 +638,7 @@ export function PlushIconsView({
         </div>
       )}
 
-      {/* One-Tap "Apply / Add to Home Screen" Modal */}
+      {/* One-Tap "Apply & Add to Home Screen" Shortcut Modal */}
       {selectedIcon && (
         <div
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-3 backdrop-blur-sm sm:items-center sm:p-6"
@@ -357,7 +677,6 @@ export function PlushIconsView({
               </button>
             </div>
 
-            {/* Zoomed Theme-Synced 3D Icon Preview (shows actual 192x192 rendered canvas PNG once pinned) */}
             <div
               className="mt-4 flex flex-col items-center justify-center rounded-3xl py-6"
               style={{ background: activeTheme.wallpaperGradient }}
@@ -382,7 +701,6 @@ export function PlushIconsView({
               </span>
             </div>
 
-            {/* Shortcut Label Input */}
             <div className="mt-4">
               <label
                 htmlFor="shortcut-label"
@@ -400,7 +718,6 @@ export function PlushIconsView({
               />
             </div>
 
-            {/* Concise Android Native Pinning Note */}
             <div className="mt-4 rounded-2xl border border-stone-200/80 bg-white p-3.5">
               <div className="flex items-center gap-2 text-xs font-semibold text-stone-900">
                 <Smartphone className="h-4 w-4 text-stone-600" />
@@ -412,7 +729,6 @@ export function PlushIconsView({
               </p>
             </div>
 
-            {/* Action Buttons */}
             <div className="mt-5 flex flex-col gap-2.5">
               <button
                 type="button"

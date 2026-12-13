@@ -17,7 +17,7 @@ import {
   type ControlTheme,
 } from './data/themes';
 import {
-  activateAndroidOverlay,
+  applyFullAndroidTheme,
   pinAndroidNativeShortcut,
   setRealTorch,
   triggerHaptic,
@@ -203,9 +203,9 @@ export default function App() {
 
   /**
    * One-Tap "Apply Theme & Activate" Magic:
-   * Calls `window.AndroidNative.activateOverlay(JSON.stringify(activeTheme))` so Android
-   * launches the floating edge Velvet Control Center over all apps, triggers the 60 FPS
-   * ripple animation, and displays "Theme Applied! Swipe from Right Edge Anytime".
+   * Calls `window.AndroidNative.applyFullTheme(JSON.stringify(activeTheme))` so Android
+   * prompts to set Velvet Control as the Home Theme Launcher (transforming all installed
+   * phone apps into matching plush/velvet icons) and activates the floating edge overlay.
    */
   const applyAndActivateTheme = (theme: ControlTheme, openOverlayIfAlreadyActive = false) => {
     triggerHaptic(22);
@@ -215,11 +215,12 @@ export default function App() {
     setActivationRippleKey((k) => k + 1);
     setActiveTab('control');
 
-    // Start floating Android edge overlay over all apps
-    activateAndroidOverlay(theme);
+    const { launcherPrompted } = applyFullAndroidTheme(theme);
 
     if (wasAlreadyActivated && openOverlayIfAlreadyActive) {
       setActivatedOverlayOpen(true);
+    } else if (launcherPrompted) {
+      showToast('Velvet Home Launcher active! All phone apps styled.');
     } else {
       showToast('Theme Applied! Swipe from Right Edge Anytime');
     }

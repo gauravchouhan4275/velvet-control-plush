@@ -21,6 +21,7 @@ declare global {
     ) => Promise<boolean | void> | boolean | void;
     /** Primary Android WebView JavascriptInterface bridge */
     AndroidNative?: {
+      applyFullTheme?: (themeJson: string) => void;
       activateOverlay?: (themeJson: string) => void;
       pinShortcut?: (
         appName: string,
@@ -28,6 +29,8 @@ declare global {
         iconBase64: string
       ) => boolean | void;
       openSetting?: (actionName: string) => void;
+      getInstalledApps?: () => string | InstalledAndroidAppRaw[];
+      launchApp?: (packageName: string) => void;
     };
     /** Legacy/alternate Android bridge aliases */
     Android?: {
@@ -98,9 +101,61 @@ export function triggerHaptic(durationMs = 12): void {
   }
 }
 
+export interface InstalledAndroidAppRaw {
+  name?: string;
+  appName?: string;
+  label?: string;
+  packageName?: string;
+  package?: string;
+  icon?: string;
+  iconBase64?: string;
+}
+
+export interface InstalledPhoneApp {
+  name: string;
+  packageName: string;
+  iconBase64?: string;
+}
+
 /**
- * 1. Activates the floating edge Velvet Control Center overlay across all apps
- * via `window.AndroidNative.activateOverlay(JSON.stringify(activeTheme))`.
+ * 1. Full Velvet Home Launcher & Theme Engine activation:
+ * Calls `window.AndroidNative.applyFullTheme(JSON.stringify(activeTheme))` so Android
+ * prompts to set Velvet Control as the Home Theme Launcher (transforming all installed
+ * apps into matching plush/velvet icons) and also invokes `activateOverlay` if present.
+ */
+export function applyFullAndroidTheme(activeTheme: unknown): {
+  launcherPrompted: boolean;
+  overlayActivated: boolean;
+} {
+  const payload = JSON.stringify(activeTheme);
+  let launcherPrompted = false;
+  let overlayActivated = false;
+
+  if (typeof window !== 'undefined') {
+    if (typeof window.AndroidNative?.applyFullTheme === 'function') {
+      try {
+        window.AndroidNative.applyFullTheme(payload);
+        launcherPrompted = true;
+      } catch {
+        // ignore bridge error
+      }
+    }
+
+    if (typeof window.AndroidNative?.activateOverlay === 'function') {
+      try {
+        window.AndroidNative.activateOverlay(payload);
+        overlayActivated = true;
+      } catch {
+        // ignore bridge error
+      }
+    }
+  }
+
+  return { launcherPrompted, overlayActivated };
+}
+
+/**
+ * Legacy helper kept for compatibility — delegates to `window.AndroidNative.activateOverlay`.
  */
 export function activateAndroidOverlay(activeTheme: unknown): boolean {
   if (
@@ -115,6 +170,71 @@ export function activateAndroidOverlay(activeTheme: unknown): boolean {
     }
   }
   return false;
+}
+
+/**
+ * Loads real installed Android phone apps from `window.AndroidNative.getInstalledApps()`.
+ * Supports both JSON string return values and direct JS arrays.
+ */
+export function getInstalledPhoneApps(): {
+  apps: InstalledPhoneApp[];
+  fromNative: boolean;
+} {
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.AndroidNative?.getInstalledApps === 'function'
+  ) {
+    try {
+      const raw = window.AndroidNative.getInstalledApps();
+      const parsed: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (Array.isArray(parsed)) {
+        const normalized: InstalledPhoneApp[] = parsed
+          .map((item: InstalledAndroidAppRaw) => {
+            const pkg = (item?.packageName || item?.package || '').trim();
+            const label = (item?.name || item?.appName || item?.label || pkg).trim();
+            const iconBase64 = item?.iconBase64 || item?.icon;
+            if (!pkg) return null;
+            return {
+              name: label || pkg,
+              packageName: pkg,
+              ...(iconBase64 ? { iconBase64 } : {}),
+            };
+          })
+          .filter((entry): entry is InstalledPhoneApp => Boolean(entry));
+
+        return { apps: normalized, fromNative: true };
+      }
+    } catch {
+      // fall through to empty/fallback
+    }
+  }
+
+  return { apps: [], fromNative: false };
+}
+
+/**
+ * Launches any installed phone app directly via `window.AndroidNative.launchApp(packageName)`
+ * with a clean Android intent fallback.
+ */
+export function launchInstalledAndroidApp(
+  packageName: string,
+  actionIntent?: string
+): boolean {
+  triggerHaptic(14);
+
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.AndroidNative?.launchApp === 'function'
+  ) {
+    try {
+      window.AndroidNative.launchApp(packageName);
+      return true;
+    } catch {
+      // fall through
+    }
+  }
+
+  return launchAndroidPackage(packageName, actionIntent).launched;
 }
 
 /**
